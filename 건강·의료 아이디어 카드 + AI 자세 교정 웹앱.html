@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>자세 모니터 · 실시간 웹캠 확인</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b1017;
+      --surface: #151d27;
+      --surface-2: #1c2733;
+      --border: #334354;
+      --text: #f5f8fc;
+      --muted: #aec0d0;
+      --accent: #ffb585;
+      --green: #9be9c0;
+      --red: #ffaaa8;
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body { margin: 0; min-width: 280px; background: var(--bg); color: var(--text); font-family: Pretendard, "Noto Sans KR", system-ui, sans-serif; line-height: 1.5; }
+    button, select { font: inherit; }
+    button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+    button:disabled, select:disabled { opacity: .48; cursor: not-allowed; }
+    :is(button, select, summary):focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    .wrap { width: min(100% - 32px, 860px); margin: auto; padding: 18px 0 max(60px, env(safe-area-inset-bottom)); }
+    .app-header { display: flex; align-items: center; gap: 12px; margin-bottom: 17px; }
+    .brand-mark { display: grid; place-items: center; width: 42px; height: 42px; flex: none; background: var(--accent); color: #21160e; font-size: 23px; font-weight: 900; }
+    .brand-name { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -.04em; }
+    .brand-sub { margin: 1px 0 0; font-size: 12px; color: var(--muted); }
+    .app { display: grid; gap: 16px; }
+    .panel { min-width: 0; border: 1px solid var(--border); background: var(--surface); }
+    .panel-body { padding: clamp(16px, 3vw, 24px); }
+    .section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 { margin-bottom: 4px; font-size: clamp(20px, 4.6vw, 26px); letter-spacing: -.045em; }
+    h2 { margin-bottom: 12px; font-size: 16px; letter-spacing: -.025em; }
+    .subtitle { margin: 0; font-size: 13px; color: var(--muted); }
+    .live-badge { display: inline-flex; align-items: center; gap: 7px; flex: none; border: 1px solid var(--border); padding: 6px 10px; font-size: 11px; font-weight: 800; color: var(--muted); letter-spacing: .05em; }
+    .live-badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #718499; }
+    .live-badge[data-active="true"] { color: var(--green); border-color: #48725d; }
+    .live-badge[data-active="true"]::before { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .stage { position: relative; width: 100%; aspect-ratio: 4 / 3; max-height: min(62vh, 580px); max-height: min(62svh, 580px); overflow: hidden; display: grid; place-items: center; background: #080d13; border: 1px solid var(--border); }
+    .stage video, .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+    .stage.mirrored video, .stage.mirrored canvas { transform: scaleX(-1); }
+    .stage canvas { pointer-events: none; }
+    .placeholder { display: grid; place-items: center; gap: 7px; padding: 22px; text-align: center; color: var(--muted); font-size: 13px; }
+    .placeholder-icon { display: grid; place-items: center; width: 54px; height: 54px; margin-bottom: 5px; border: 1px solid #536579; font-size: 27px; }
+    .placeholder strong { color: var(--text); font-size: 16px; }
+    .stage.active .placeholder { display: none; }
+    .camera-label { position: absolute; left: 12px; bottom: 12px; max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 5px 9px; border: 1px solid #516071; background: #090e15d9; color: #e6edf6; font-size: 11px; pointer-events: none; }
+    .stage:not(.active) .camera-label { display: none; }
+    .status { display: flex; gap: 11px; align-items: flex-start; margin-top: 14px; padding: 13px 14px; min-height: 57px; border: 1px solid var(--border); border-left: 4px solid #8096ac; background: var(--surface-2); overflow-wrap: anywhere; font-size: 14px; font-weight: 700; }
+    .status::before { content: "●"; font-size: 11px; line-height: 21px; color: #9fb2c2; flex: none; }
+    .status[data-tone="ok"] { border-left-color: var(--green); color: var(--green); }
+    .status[data-tone="ok"]::before { color: var(--green); }
+    .status[data-tone="warn"] { border-left-color: var(--accent); color: var(--accent); }
+    .status[data-tone="warn"]::before { color: var(--accent); }
+    .status[data-tone="alert"] { border-left-color: var(--red); color: var(--red); }
+    .status[data-tone="alert"]::before { color: var(--red); }
+    .meter-label { display: flex; justify-content: space-between; gap: 10px; margin-top: 17px; color: var(--muted); font-size: 12px; }
+    .meter-label strong { color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .meter { height: 7px; margin-top: 8px; overflow: hidden; background: #344457; }
+    .meter > div { height: 100%; width: 0; background: var(--accent); transition: width .15s linear; }
+    .camera-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: end; }
+    .field { min-width: 0; display: grid; gap: 7px; color: var(--muted); font-size: 12px; font-weight: 700; }
+    select { width: 100%; min-width: 0; height: 46px; padding: 0 10px; color: var(--text); background: var(--surface-2); border: 1px solid #64758a; border-radius: 0; }
+    button { min-height: 46px; padding: 9px 13px; color: var(--text); border: 1px solid #64758a; border-radius: 0; background: #263342; font-weight: 750; }
+    button:hover:not(:disabled) { border-color: var(--accent); }
+    .primary { background: var(--accent); border-color: var(--accent); color: #22160d; }
+    .primary:hover:not(:disabled) { background: #ffd0aa; color: #22160d; }
+    .main-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+    .main-actions button { min-height: 54px; }
+    .quick-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+    .quick-actions button { min-height: 46px; font-size: 13px; }
+    .helper { margin: 12px 0 0; color: var(--muted); font-size: 12px; }
+    .tips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; counter-reset: tips; }
+    .tips li { display: flex; align-items: flex-start; gap: 9px; padding: 11px; background: var(--surface-2); color: var(--muted); font-size: 12px; }
+    .tips li::before { counter-increment: tips; content: counter(tips); display: grid; place-items: center; flex: 0 0 22px; height: 22px; background: #344558; color: var(--text); font-weight: 800; }
+    .log { padding-left: 20px; margin: 0; color: var(--muted); font-size: 13px; }
+    .log li { margin: 7px 0; overflow-wrap: anywhere; }
+    .privacy { color: var(--muted); font-size: 12px; margin: 12px 0 0; }
+    @media (max-width: 580px) {
+      .wrap { width: 100%; padding: 0 0 max(24px, env(safe-area-inset-bottom)); }
+      .app-header { padding: 14px 16px 0; }
+      .app { gap: 10px; }
+      .panel { border-left: 0; border-right: 0; }
+      .panel-body { padding: 17px 16px 20px; }
+      .stage { max-height: min(52vh, 490px); max-height: min(52svh, 490px); }
+      .tips { grid-template-columns: 1fr; }
+      .camera-controls { grid-template-columns: minmax(0, 1fr) auto; }
+      #flipBtn { grid-column: 2; grid-row: 1; }
+      .camera-controls .field { grid-column: 1; grid-row: 1; }
+      #refreshBtn { grid-column: 1 / -1; }
+    }
+    @media (max-width: 360px) { .quick-actions { grid-template-columns: 1fr; } .camera-controls button { padding: 8px 9px; } }
+    @media (prefers-reduced-motion: reduce) { .meter > div { transition: none; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="app-header">
+      <div class="brand-mark" aria-hidden="true">⌁</div>
+      <div><p class="brand-name">자세 모니터</p><p class="brand-sub">실시간 웹캠 자세 확인 · 기기 내 분석</p></div>
+    </header>
+    <main class="app">
+      <section class="panel" aria-labelledby="monitor-title">
+        <div class="panel-body">
+          <div class="section-head">
+            <div><h1 id="monitor-title">실시간 자세 확인</h1><p class="subtitle">카메라를 켜면 옆모습을 계속 살펴봅니다.</p></div>
+            <span class="live-badge" id="liveBadge" data-active="false">대기 중</span>
+          </div>
+          <div class="stage" id="stage">
+            <video id="video" autoplay muted playsinline aria-label="실시간 카메라 영상"></video>
+            <canvas id="overlay" aria-hidden="true"></canvas>
+            <div class="placeholder"><span class="placeholder-icon" aria-hidden="true">▣</span><strong>카메라가 꺼져 있어요</strong><span>아래에서 카메라를 선택하고 시작해 주세요.</span></div>
+            <span class="camera-label" id="cameraLabel" aria-hidden="true"></span>
+          </div>
+          <div class="status" id="status" data-tone="idle" role="status" aria-live="polite">카메라를 켜면 분석을 시작합니다.</div>
+          <div class="meter-label"><span>이상 징후 지속 시간</span><strong id="timer">0.0 / 4초</strong></div>
+          <div class="meter" aria-hidden="true"><div id="meterFill"></div></div>
+        </div>
+      </section>
+      <section class="panel" aria-label="카메라 및 알림 설정">
+        <div class="panel-body">
+          <h2>카메라 설정</h2>
+          <div class="camera-controls">
+            <label class="field" for="cameraSelect">사용할 카메라
+              <select id="cameraSelect"><option value="auto">자동 선택 (기본 카메라)</option></select>
+            </label>
+            <button type="button" id="flipBtn" title="전면·후면 또는 연결된 카메라 바꾸기">카메라 전환</button>
+            <button type="button" id="refreshBtn" title="연결된 카메라 다시 찾기">새로고침</button>
+          </div>
+          <div class="main-actions">
+            <button type="button" class="primary" id="startBtn">▶ 카메라 켜기</button>
+            <button type="button" id="stopBtn" disabled>■ 카메라 끄기</button>
+          </div>
+          <div class="quick-actions">
+            <button type="button" id="soundBtn" aria-pressed="true">🔊 소리 켜짐</button>
+            <button type="button" id="notifyBtn">🔔 알림 켜기</button>
+          </div>
+          <p class="helper" id="notifyInfo">이상 징후가 4초 이상 이어지면 소리로 알려드립니다. 브라우저 알림은 선택 사항입니다.</p>
+        </div>
+      </section>
+      <section class="panel" aria-label="촬영 방법과 기록">
+        <div class="panel-body">
+          <h2>잘 인식되는 촬영 방법</h2>
+          <ol class="tips"><li>카메라를 몸 옆에 놓고 옆모습이 보이게 앉으세요.</li><li>귀·어깨·골반이 모두 화면에 나오도록 맞춰주세요.</li><li>탭을 다른 화면으로 바꾸면 분석이 잠시 멈춥니다.</li></ol>
+          <h2 style="margin-top:22px">최근 알림</h2>
+          <ul class="log" id="log"><li>아직 기록이 없습니다.</li></ul>
+          <p class="privacy">영상은 기기 밖으로 보내거나 저장하지 않습니다. 모델은 처음에 인터넷에서 다운로드합니다. HTTPS 또는 localhost에서 카메라를 사용할 수 있으며, 이 결과는 의학적 진단이 아닙니다.</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+
+  <script type="module">
+    const $ = (id) => document.getElementById(id);
+    const video = $("video");
+    const stage = $("stage");
+    const overlay = $("overlay");
+    const ctx = overlay.getContext("2d");
+    const status = $("status");
+    const startBtn = $("startBtn");
+    const stopBtn = $("stopBtn");
+    const soundBtn = $("soundBtn");
+    const notifyBtn = $("notifyBtn");
+    const notifyInfo = $("notifyInfo");
+    const timer = $("timer");
+    const meterFill = $("meterFill");
+    const log = $("log");
+    const REQUIRED_MS = 4000;
+    const COOLDOWN_MS = 20000;
+    const FRAME_MS = 140;
+    const PKG = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3";
+    const MODEL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+    let landmarker = null;
+    let modelPromise = null;
+    let stream = null;
+    let running = false;
+    let starting = false;
+    let soundEnabled = true;
+    let notificationsEnabled = false;
+    let audioContext = null;
+    let generation = 0;
+    let rafId = 0;
+    let poorSince = null;
+    let lastAlertAt = -Infinity;
+    let lastFrameAt = 0;
+    let lastVideoTime = -1;
+
+    function setStatus(message, tone = "idle") {
+      status.textContent = message;
+      status.dataset.tone = tone;
+    }
+    function setTime(ms = 0) {
+      timer.textContent = `${(Math.min(ms, REQUIRED_MS) / 1000).toFixed(1)} / 4초`;
+      meterFill.style.width = `${Math.min(ms / REQUIRED_MS, 1) * 100}%`;
+    }
+    function addLog(message) {
+      if (log.children.length === 1 && log.firstElementChild.textContent === "아직 기록이 없습니다.") log.replaceChildren();
+      const item = document.createElement("li");
+      item.textContent = `${new Date().toLocaleTimeString("ko-KR")} · ${message}`;
+      log.prepend(item);
+      while (log.children.length > 6) log.lastElementChild.remove();
+    }
+    function playAlertSound() {
+      if (!soundEnabled || !audioContext) return;
+      try {
+        if (audioContext.state === "suspended") audioContext.resume().catch(() => {});
+        const now = audioContext.currentTime;
+        [0, 0.19].forEach((delay, index) => {
+          const oscillator = audioContext.createOscillator();
+          const gain = audioContext.createGain();
+          oscillator.type = "sine";
+          oscillator.frequency.value = index ? 920 : 740;
+          gain.gain.setValueAtTime(0.0001, now + delay);
+          gain.gain.exponentialRampToValueAtTime(0.16, now + delay + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + 0.16);
+          oscillator.connect(gain);
+          gain.connect(audioContext.destination);
+          oscillator.start(now + delay);
+          oscillator.stop(now + delay + 0.17);
+        });
+      } catch (_) { /* 소리가 차단돼도 분석은 계속한다. */ }
+    }
+    function alertUser(reason) {
+      playAlertSound();
+      if (notificationsEnabled && "Notification" in window && Notification.permission === "granted") {
+        try { new Notification("자세 확인 알림", { body: reason }); } catch (_) {}
+      }
+      addLog(`자세 확인 알림: ${reason}`);
+    }
+    function stopCamera(message = "카메라가 꺼졌습니다.", tone = "idle") {
+      generation++;
+      running = false;
+      starting = false;
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+      if (stream) stream.getTracks().forEach((track) => track.stop());
+      stream = null;
+      video.pause();
+      video.srcObject = null;
+      stage.classList.remove("active");
+      ctx.clearRect(0, 0, overlay.width, overlay.height);
+      poorSince = null;
+      lastVideoTime = -1;
+      setTime();
+      setStatus(message, tone);
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+    }
+    async function getLandmarker() {
+      if (landmarker) return landmarker;
+      if (!modelPromise) {
+        modelPromise = (async () => {
+          const { FilesetResolver, PoseLandmarker } = await import(`${PKG}/vision_bundle.mjs`);
+          const fileset = await FilesetResolver.forVisionTasks(`${PKG}/wasm`);
+          const options = (delegate) => ({
+            baseOptions: { modelAssetPath: MODEL, delegate },
+            runningMode: "VIDEO",
+            numPoses: 1,
+            minPoseDetectionConfidence: 0.5,
+            minPosePresenceConfidence: 0.5,
+            minTrackingConfidence: 0.5
+          });
+          try { return await PoseLandmarker.createFromOptions(fileset, options("GPU")); }
+          catch (_) { return await PoseLandmarker.createFromOptions(fileset, options("CPU")); }
+        })().then((model) => { landmarker = model; return model; }).catch((error) => {
+          modelPromise = null;
+          throw error;
+        });
+      }
+      return modelPromise;
+    // 전면·후면·USB 카메라와 화면 회전에 맞게 영상 및 오버레이를 동기화한다.
+    const liveBadge = $("liveBadge");
+    const cameraLabel = $("cameraLabel");
+    const cameraSelect = $("cameraSelect");
+    const flipBtn = $("flipBtn");
+    const refreshBtn = $("refreshBtn");
+    let cameraDevices = [];
+    let preferredDeviceId = "";
+    let preferredFacing = "user";
+    let currentDeviceId = "";
+    function syncControls() {
+      startBtn.disabled = starting || running;
+      stopBtn.disabled = !starting && !running;
+      flipBtn.disabled = starting || !navigator.mediaDevices?.getUserMedia;
+      cameraSelect.disabled = starting;
+      refreshBtn.disabled = starting || !navigator.mediaDevices?.enumerateDevices;
+      liveBadge.dataset.active = String(running && !document.hidden);
+      liveBadge.textContent = running ? (document.hidden ? "일시중지" : "분석 중") : starting ? "연결 중" : "대기 중";
+    }
+    function updateGeometry() {
+      if (!stream || !video.videoWidth || !video.videoHeight) return;
+      stage.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
+      if (overlay.width !== video.videoWidth || overlay.height !== video.videoHeight) {
+        overlay.width = video.videoWidth;
+        overlay.height = video.videoHeight;
+      }
+    }
+    async function refreshCameras() {
+      if (!navigator.mediaDevices?.enumerateDevices) return;
+      try {
+        cameraDevices = (await navigator.mediaDevices.enumerateDevices())
+          .filter((device) => device.kind === "videoinput" && device.deviceId);
+        const options = cameraDevices.map((device, i) => new Option(device.label || `카메라 ${i + 1}`, device.deviceId));
+        cameraSelect.replaceChildren(new Option("자동 선택 (기본 카메라)", "auto"), ...options);
+        if (preferredDeviceId && !cameraDevices.some((device) => device.deviceId === preferredDeviceId)) preferredDeviceId = "";
+        cameraSelect.value = preferredDeviceId || "auto";
+      } catch (_) { /* 권한 승인 전에는 카메라 목록이 비어 있을 수 있다. */ }
+    }
+    stopCamera = function(message = "카메라가 꺼졌습니다.", tone = "idle") {
+      generation++;
+      running = false;
+      starting = false;
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+      if (stream) stream.getTracks().forEach((track) => track.stop());
+      stream = null;
+      video.pause();
+      video.srcObject = null;
+      stage.classList.remove("active", "mirrored");
+      stage.style.aspectRatio = "";
+      cameraLabel.textContent = "";
+      ctx.clearRect(0, 0, overlay.width, overlay.height);
+      poorSince = null;
+      currentDeviceId = "";
+      lastVideoTime = -1;
+      setTime();
+      setStatus(message, tone);
+      syncControls();
+    };
+    async function acquireCamera() {
+      const ideal = { width: { ideal: 640 }, height: { ideal: 480 } };
+      const constraints = preferredDeviceId
+        ? { ...ideal, deviceId: { exact: preferredDeviceId } }
+        : { ...ideal, facingMode: { ideal: preferredFacing } };
+      try { return await navigator.mediaDevices.getUserMedia({ audio: false, video: constraints }); }
+      catch (error) {
+        if (!/NotFound|Overconstrained|DevicesNotFound/i.test(error.name || "")) throw error;
+        preferredDeviceId = "";
+        return navigator.mediaDevices.getUserMedia({ audio: false, video: true });
+      }
+    }
+    async function switchCamera() {
+      if (starting) return;
+      const active = running;
+      const index = cameraDevices.findIndex((device) => device.deviceId === (currentDeviceId || preferredDeviceId));
+      if (cameraDevices.length > 1) {
+        const targetLabel = preferredFacing === "user" ? /back|rear|environment|후면/i : /front|user|전면|selfie/i;
+        const next = cameraDevices.find((device) => device.deviceId !== currentDeviceId && targetLabel.test(device.label))
+          || cameraDevices[(index + 1) % cameraDevices.length];
+        preferredDeviceId = next.deviceId;
+        if (/back|rear|environment|후면/i.test(next.label)) preferredFacing = "environment";
+        else if (/front|user|전면|selfie/i.test(next.label)) preferredFacing = "user";
+      } else {
+        preferredDeviceId = "";
+        preferredFacing = preferredFacing === "user" ? "environment" : "user";
+      }
+      cameraSelect.value = preferredDeviceId || "auto";
+      if (active) {
+        stopCamera("카메라를 전환하는 중…");
+        await startCamera();
+      } else setStatus("카메라를 선택했습니다. 시작 버튼을 눌러주세요.");
+    }
+    }
+    const visible = (p) => p && Number.isFinite(p.x) && Number.isFinite(p.y) &&
+      p.x > -0.05 && p.x < 1.05 && p.y > -0.05 && p.y < 1.05 &&
+      (p.visibility ?? 1) >= 0.55 && (p.presence ?? 1) >= 0.55;
+    function assess(points) {
+      if (!points || points.length < 25) return { kind: "uncertain", message: "몸이 보이지 않아요. 옆모습과 귀·어깨·골반을 화면에 담아주세요." };
+      const side = (points[7]?.visibility ?? 0) + (points[11]?.visibility ?? 0) + (points[23]?.visibility ?? 0) >=
+        (points[8]?.visibility ?? 0) + (points[12]?.visibility ?? 0) + (points[24]?.visibility ?? 0) ? 0 : 1;
+      const ear = points[side ? 8 : 7];
+      const shoulder = points[side ? 12 : 11];
+      const hip = points[side ? 24 : 23];
+      const nose = points[0];
+      if (![nose, ear, shoulder, hip].every(visible)) return { kind: "uncertain", message: "귀·어깨·골반이 잘 보이도록 옆으로 앉아주세요." };
+      const dx = (a, b) => (a.x - b.x) * video.videoWidth;
+      const dy = (a, b) => (a.y - b.y) * video.videoHeight;
+      const torso = Math.hypot(dx(shoulder, hip), dy(shoulder, hip));
+      if (torso < Math.min(video.videoWidth, video.videoHeight) * 0.14) return { kind: "uncertain", message: "카메라와 너무 멀거나 몸이 가려졌어요. 조금 가까이 앉아주세요." };
+      const face = dx(nose, ear);
+      const otherShoulder = points[side ? 11 : 12];
+      if (Math.abs(face) < torso * 0.12 || (visible(otherShoulder) && Math.abs(dx(shoulder, otherShoulder)) > torso * 0.72)) {
+        return { kind: "uncertain", message: "정면보다 옆모습이 보이도록 카메라 방향을 바꿔주세요." };
+      }
+      const direction = Math.sign(face);
+      const headForward = dx(ear, shoulder) * direction / torso;
+      const trunkForward = dx(shoulder, hip) * direction / torso;
+      if (headForward > 0.29 || trunkForward > 0.39) {
+        const reason = headForward > 0.29 ? "머리가 어깨보다 앞으로 나온 것 같아요." : "몸통이 앞으로 많이 기운 것 같아요.";
+        return { kind: "poor", message: `${reason} 잠깐 자세를 확인해 보세요.` };
+      }
+      return { kind: "good", message: "뚜렷한 자세 이상 징후가 보이지 않아요." };
+    }
+    function draw(points, kind) {
+      ctx.clearRect(0, 0, overlay.width, overlay.height);
+      if (!points) return;
+      const links = [[7,11],[8,12],[11,23],[12,24]];
+      ctx.lineWidth = Math.max(2, overlay.width / 220);
+      ctx.strokeStyle = kind === "poor" ? "#ff8c85" : kind === "good" ? "#80dfb0" : "#a6bdd1";
+      ctx.fillStyle = ctx.strokeStyle;
+      for (const [a, b] of links) {
+        if (!visible(points[a]) || !visible(points[b])) continue;
+        ctx.beginPath();
+        ctx.moveTo(points[a].x * overlay.width, points[a].y * overlay.height);
+        ctx.lineTo(points[b].x * overlay.width, points[b].y * overlay.height);
+        ctx.stroke();
+      }
+      for (const i of [7, 8, 11, 12, 23, 24]) {
+        if (!visible(points[i])) continue;
+        ctx.beginPath();
+        ctx.arc(points[i].x * overlay.width, points[i].y * overlay.height, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    function handleAssessment(result, now) {
+      if (result.kind === "uncertain") {
+        poorSince = null;
+        setTime();
+        setStatus(`판단 보류: ${result.message}`, "warn");
+        return;
+      }
+      if (result.kind === "good") {
+        if (poorSince !== null && now - poorSince >= REQUIRED_MS) addLog("자세 이상 징후가 사라졌습니다.");
+        poorSince = null;
+        setTime();
+        setStatus(result.message, "ok");
+        return;
+      }
+      if (poorSince === null) poorSince = now;
+      const elapsed = now - poorSince;
+      setTime(elapsed);
+      if (elapsed < REQUIRED_MS) {
+        setStatus(`자세 확인 중: ${result.message}`, "warn");
+        return;
+      }
+      setStatus(`자세를 확인해주세요: ${result.message}`, "alert");
+      if (now - lastAlertAt >= COOLDOWN_MS) {
+        lastAlertAt = now;
+        alertUser(result.message);
+      }
+    }
+    function analyze(token) {
+      if (!running || token !== generation || document.hidden) return;
+      const now = performance.now();
+      if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
+          video.currentTime !== lastVideoTime && now - lastFrameAt >= FRAME_MS) {
+        lastFrameAt = now;
+        lastVideoTime = video.currentTime;
+        try {
+          const result = landmarker.detectForVideo(video, now);
+          const points = result.landmarks?.[0];
+          const verdict = assess(points);
+          draw(points, verdict.kind);
+          handleAssessment(verdict, performance.now());
+        } catch (error) {
+          stopCamera(`분석을 중지했습니다: ${error.message || "모델 실행 오류"}`, "alert");
+          return;
+        }
+      }
+      rafId = requestAnimationFrame(() => analyze(token));
+    }
+    async function startCamera() {
+      if (running || starting) return;
+      if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+        setStatus("카메라를 사용하려면 지원 브라우저에서 HTTPS 또는 localhost로 열어주세요.", "alert");
+        return;
+      }
+      const token = ++generation;
+      starting = true;
+      syncControls();
+      setStatus("카메라에 연결하고 있어요…");
+      try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!audioContext && AudioContextClass) audioContext = new AudioContextClass();
+        if (audioContext?.state === "suspended") audioContext.resume().catch(() => {});
+        const camera = await acquireCamera();
+        if (token !== generation) { camera.getTracks().forEach((track) => track.stop()); return; }
+        stream = camera;
+        video.srcObject = camera;
+        await video.play();
+        if (token !== generation) return;
+        const track = camera.getVideoTracks()[0];
+        const settings = track?.getSettings?.() || {};
+        currentDeviceId = settings.deviceId || "";
+        const label = track?.label || "사용 중인 카메라";
+        if (settings.facingMode === "user" || settings.facingMode === "environment") preferredFacing = settings.facingMode;
+        else if (/front|user|전면|selfie/i.test(label)) preferredFacing = "user";
+        else if (/back|rear|environment|후면/i.test(label)) preferredFacing = "environment";
+        stage.classList.toggle("mirrored", preferredFacing === "user");
+        cameraLabel.textContent = label;
+        updateGeometry();
+        stage.classList.add("active");
+        track?.addEventListener("ended", () => {
+          if (token === generation) stopCamera("카메라 연결이 끊어졌습니다. 카메라를 다시 확인해주세요.", "alert");
+        });
+        await refreshCameras();
+        if (token !== generation) return;
+        setStatus("자세 인식 모델을 불러오고 있어요… 처음에는 인터넷 연결이 필요합니다.");
+        await getLandmarker();
+        if (token !== generation) return;
+        running = true;
+        starting = false;
+        poorSince = null;
+        lastAlertAt = -Infinity;
+        lastFrameAt = 0;
+        lastVideoTime = -1;
+        setTime();
+        syncControls();
+        addLog("실시간 자세 확인을 시작했습니다.");
+        if (document.hidden) setStatus("탭이 숨겨져 분석을 일시중지했습니다.");
+        else analyze(token);
+      } catch (error) {
+        if (token !== generation) return;
+        const denied = error.name === "NotAllowedError" || error.name === "PermissionDeniedError" || error.name === "SecurityError";
+        const busy = error.name === "NotReadableError" || error.name === "TrackStartError";
+        stopCamera(denied ? "카메라 권한이 차단됐습니다. 브라우저 설정에서 허용해주세요."
+          : busy ? "카메라가 다른 앱에서 사용 중일 수 있습니다. 다른 앱을 닫고 다시 시도해주세요."
+          : `카메라/모델을 시작하지 못했습니다: ${error.message || "연결 상태를 확인해주세요."}`, "alert");
+      }
+    }
+    startBtn.addEventListener("click", startCamera);
+    stopBtn.addEventListener("click", () => stopCamera());
+    flipBtn.addEventListener("click", switchCamera);
+    refreshBtn.addEventListener("click", async () => {
+      await refreshCameras();
+      setStatus("카메라 목록을 새로고침했습니다. 목록이 비어 있다면 먼저 카메라를 켜주세요.");
+    });
+    cameraSelect.addEventListener("change", () => {
+      preferredDeviceId = cameraSelect.value === "auto" ? "" : cameraSelect.value;
+      const chosen = cameraDevices.find((device) => device.deviceId === preferredDeviceId);
+      if (chosen && /back|rear|environment|후면/i.test(chosen.label)) preferredFacing = "environment";
+      else if (chosen && /front|user|전면|selfie/i.test(chosen.label)) preferredFacing = "user";
+      if (running) {
+        stopCamera("선택한 카메라로 전환하는 중…");
+        startCamera();
+      } else setStatus("카메라를 선택했습니다. 시작 버튼을 눌러주세요.");
+    });
+    soundBtn.addEventListener("click", () => {
+      soundEnabled = !soundEnabled;
+      soundBtn.textContent = soundEnabled ? "🔊 소리 켜짐" : "🔇 소리 꺼짐";
+      soundBtn.setAttribute("aria-pressed", String(soundEnabled));
+      if (soundEnabled && audioContext?.state === "suspended") audioContext.resume().catch(() => {});
+    });
+    notifyBtn.addEventListener("click", async () => {
+      if (!("Notification" in window)) {
+        notifyInfo.textContent = "이 브라우저는 시스템 알림을 지원하지 않습니다. 소리 알림은 사용할 수 있어요.";
+        return;
+      }
+      if (notificationsEnabled) {
+        notificationsEnabled = false;
+        notifyBtn.textContent = "🔔 알림 켜기";
+        notifyInfo.textContent = "브라우저 알림을 껐습니다. 소리 알림은 계속 사용할 수 있어요.";
+        return;
+      }
+      try {
+        const permission = await Notification.requestPermission();
+        notificationsEnabled = permission === "granted";
+        notifyBtn.textContent = notificationsEnabled ? "🔔 알림 켜짐" : "🔔 알림 켜기";
+        notifyInfo.textContent = notificationsEnabled
+          ? "이상 징후가 4초 이상 지속되면 소리와 브라우저 알림을 보냅니다. 탭을 벗어나면 분석을 일시중지합니다."
+          : "알림 권한이 허용되지 않았습니다. 소리 알림은 계속 사용할 수 있어요.";
+      } catch (_) { notifyInfo.textContent = "알림을 사용할 수 없습니다. 브라우저 설정을 확인해주세요."; }
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (!running) return;
+      poorSince = null;
+      setTime();
+      syncControls();
+      if (document.hidden) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+        setStatus("탭이 숨겨져 분석을 일시중지했습니다. 돌아오면 다시 시작합니다.");
+      } else {
+        lastVideoTime = -1;
+        video.play().then(() => {
+          if (running && !document.hidden) {
+            setStatus("자세를 다시 분석하는 중…");
+            analyze(generation);
+          }
+        }).catch(() => setStatus("영상을 다시 재생할 수 없습니다. 카메라를 껐다 켜주세요.", "alert"));
+      }
+    });
+    video.addEventListener("resize", updateGeometry);
+    navigator.mediaDevices?.addEventListener?.("devicechange", () => { refreshCameras(); });
+    window.addEventListener("pagehide", () => { if (stream || starting) stopCamera(); });
+    syncControls();
+    refreshCameras();
+  </script>
+</body>
+</html>
